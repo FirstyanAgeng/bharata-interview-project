@@ -1,0 +1,54 @@
+services:
+  mongo:
+    image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
+  mongo-init:
+    image: mongo:7
+    depends_on:
+      - mongo
+    volumes:
+      - ./docker/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    entrypoint:
+      - sh
+      - -lc
+      - >
+        until mongosh mongodb://mongo:27017 --eval "db.adminCommand({ ping: 1 })" >/dev/null 2>&1;
+        do sleep 2;
+        done;
+        mongosh mongodb://mongo:27017 --file /docker-entrypoint-initdb.d/mongo-init.js
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      - mongo
+      - mongo-init
+    environment:
+      PORT: 3001
+      MONGO_URI: mongodb://mongo:27017/stok_barang?replicaSet=rs0
+      JWT_SECRET: change-this-secret
+      DEFAULT_ADMIN_USERNAME: admin
+      DEFAULT_ADMIN_PASSWORD: admin123
+      DEFAULT_OPERATOR_USERNAME: operator
+      DEFAULT_OPERATOR_PASSWORD: operator123
+      CLIENT_ORIGIN: http://localhost:3000
+      LOW_STOCK_THRESHOLD: 10
+    ports:
+      - "3001:3001"
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  mongo-data:
